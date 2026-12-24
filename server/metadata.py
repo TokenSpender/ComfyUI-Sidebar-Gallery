@@ -1956,6 +1956,7 @@ def _extract_from_comfyui_prompt(prompt: dict, summary: dict):
     main_vae_refs: list = []
     audio_vae_refs: list = []
     vae_loader_names: list[str] = []
+    extra_clip_names: list[str] = []
     loras_found: list[dict] = []
     initial_images_found: list[str] = []
     initial_audios_found: list[str] = []
@@ -2009,7 +2010,8 @@ def _extract_from_comfyui_prompt(prompt: dict, summary: dict):
         ct_spaced = ct_raw.lower()
         if _PIPE_FROM_PATTERN in ct_spaced or _PIPE_TO_PATTERN in ct_spaced:
             return
-        if _role == "text_encode" or (_role is None and any(tp in ct for tp in _TEXT_PRODUCER_TYPES)):
+        if _role == "text_encode" or ct in ("minimaxh3easy", "minimaxh3easyimage") or (
+                _role is None and any(tp in ct for tp in _TEXT_PRODUCER_TYPES)):
             mark.add(nid_str)
             return
         inp = ndata.get("inputs", {})
@@ -2402,6 +2404,24 @@ def _extract_from_comfyui_prompt(prompt: dict, summary: dict):
                 model_loader_ids[str(node_id)] = name
                 _is_handled = True
 
+        if ct_lower in ("minimaxh3easyimageloader", "minimaxh3easyloader"):
+            for _mk in ("image_model", "fl2va_model", "ref2va_model"):
+                _mv = inputs.get(_mk)
+                if isinstance(_mv, str) and _mv.strip() and _mv.strip().lower() != "none":
+                    models_found.append(_mv.strip())
+                    model_loader_ids.setdefault(str(node_id), _mv.strip())
+                    _is_handled = True
+            _te = inputs.get("text_encoder")
+            if isinstance(_te, str) and _te.strip() and _te.strip().lower() != "none":
+                if _te.strip() not in extra_clip_names:
+                    extra_clip_names.append(_te.strip())
+                _is_handled = True
+            for _vk in ("image_vae", "video_vae"):
+                _vv = inputs.get(_vk)
+                if isinstance(_vv, str) and _vv.strip() and _vv.strip().lower() != "none":
+                    vae_loader_names.append(_vv.strip())
+                    _is_handled = True
+
         # A loader from a node pack can be named for any kind of model, so one
         # of these only counts once a sampler is found to have used it.
         if "diffusionmodelloader" in ct_lower or (
@@ -2720,8 +2740,8 @@ def _extract_from_comfyui_prompt(prompt: dict, summary: dict):
                 interpolation_found.append(interp)
             _is_handled = True
 
-        if _node_role == "text_encode" or (_node_role is None and (
-                "cliptextencode" in ct_lower or "textencode" in ct_lower)):
+        if _node_role == "text_encode" or ct_lower in ("minimaxh3easy", "minimaxh3easyimage") or (
+                _node_role is None and ("cliptextencode" in ct_lower or "textencode" in ct_lower)):
             _clip_ref = inputs.get("clip")
             if isinstance(_clip_ref, list) and _clip_ref:
                 active_clip_refs.append((str(node_id), _clip_ref))
@@ -3237,6 +3257,9 @@ def _extract_from_comfyui_prompt(prompt: dict, summary: dict):
         for _n in _projs:
             if _n not in projection_names:
                 projection_names.append(_n)
+    for _n in extra_clip_names:
+        if _n not in clip_names:
+            clip_names.append(_n)
     if clip_names:
         summary.setdefault("clip_models", clip_names)
     if projection_names:
